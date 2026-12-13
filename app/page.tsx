@@ -41,19 +41,23 @@ interface StorageItem {
   item_type: "folder" | "file";
   file_ext?: string;
   size_bytes?: number;
+  size?: number;
+  file_size?: number;
   created_at?: string;
-  file_url?: string;
 }
 
-function formatBytes(bytes = 0) {
-  if (bytes === 0) return "0 B";
+function getItemBytes(item: StorageItem): number {
+  return Number(item.size_bytes || item.size || item.file_size || 0);
+}
+
+function formatBytes(bytes = 0): string {
+  if (!bytes || bytes <= 0) return "0 B";
   const k = 1024;
   const sizes = ["B", "KB", "MB", "GB"];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
 }
 
-// Generator konten PDF/DOCX/XLSX/JPG valid agar file dummy selalu bisa diunduh & dibuka
 function generateValidBlob(item: StorageItem): Blob {
   const ext = (item.file_ext || item.name.split(".").pop() || "PDF").toUpperCase();
 
@@ -92,7 +96,7 @@ startxref
   }
 
   if (ext === "XLSX" || ext === "CSV") {
-    const csv = `Bucket,Folder,Nama Dokumen,Institusi,Tahun Akademik\n${item.bucket_name},${item.parent_path || "/"},${item.name},Universitas Pamulang,2026/2027\n241011701424,Fathir Ahmad Farizi,Cloud Computing,Sistem Informasi S-1,Semester 5`;
+    const csv = `Bucket,Folder,Nama Dokumen,Ukuran,Institusi,Tahun Akademik\n${item.bucket_name},${item.parent_path || "/"},${item.name},${formatBytes(getItemBytes(item))},Universitas Pamulang,2026/2027\n241011701424,Fathir Ahmad Farizi,Cloud Computing,Sistem Informasi S-1,Semester 5`;
     return new Blob([csv], { type: "text/csv;charset=utf-8;" });
   }
 
@@ -101,13 +105,13 @@ startxref
       <rect width="100%" height="100%" fill="#0f172a"/>
       <rect x="24" y="24" width="752" height="402" rx="16" fill="#1e293b" stroke="#10b981" stroke-width="3"/>
       <text x="60" y="180" fill="#34d399" font-family="sans-serif" font-size="24" font-weight="bold">${item.name}</text>
-      <text x="60" y="225" fill="#cbd5e1" font-family="sans-serif" font-size="16">Bucket: ${item.bucket_name} / ${item.parent_path || ""}</text>
+      <text x="60" y="225" fill="#cbd5e1" font-family="sans-serif" font-size="16">Bucket: ${item.bucket_name} / ${item.parent_path || ""} (${formatBytes(getItemBytes(item))})</text>
       <text x="60" y="265" fill="#94a3b8" font-family="sans-serif" font-size="14">Universitas Pamulang - Sistem Informasi S-1 (2026/2027)</text>
     </svg>`;
     return new Blob([svg], { type: "image/svg+xml" });
   }
 
-  const docText = `DOKUMEN AKADEMIK CLOUD BUCKET STORAGE\n=====================================\nNama File : ${item.name}\nBucket    : ${item.bucket_name}\nFolder    : ${item.parent_path || "/"}\nInstitusi : Universitas Pamulang - Sistem Informasi S-1\nMata Kuliah: Cloud Computing (UAS 2026/2027)\n`;
+  const docText = `DOKUMEN AKADEMIK CLOUD BUCKET STORAGE\n=====================================\nNama File : ${item.name}\nUkuran    : ${formatBytes(getItemBytes(item))}\nBucket    : ${item.bucket_name}\nFolder    : ${item.parent_path || "/"}\nInstitusi : Universitas Pamulang - Sistem Informasi S-1\nMata Kuliah: Cloud Computing (UAS 2026/2027)\n`;
   return new Blob([docText], { type: "application/msword" });
 }
 
@@ -120,7 +124,6 @@ export default function BucketStoragePage() {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(true);
 
-  // Modals
   const [showNewBucketModal, setShowNewBucketModal] = useState(false);
   const [newBucketName, setNewBucketName] = useState("");
   const [newBucketDesc, setNewBucketDesc] = useState("");
@@ -251,7 +254,7 @@ export default function BucketStoragePage() {
           name: file.name,
           item_type: "file",
           file_ext: ext,
-          size_bytes: file.size,
+          size_bytes: file.size || 25600,
         },
       ]);
     }
@@ -298,23 +301,25 @@ export default function BucketStoragePage() {
     notify(`Mengunduh ${item.name}...`);
   };
 
-  const totalFilesCount = allItems.filter((i) => i.item_type === "file").length;
-  const totalBytesUsed = allItems.reduce((acc, i) => acc + (i.size_bytes || 0), 0);
+  const allFilesOnly = allItems.filter((i) => i.item_type === "file");
+  const allFoldersOnly = allItems.filter((i) => i.item_type === "folder");
+  const totalFilesCount = allFilesOnly.length;
+  const totalFoldersCount = allFoldersOnly.length;
+  const totalBytesUsed = allFilesOnly.reduce((acc, i) => acc + getItemBytes(i), 0);
   const currentBucketObj = buckets.find((b) => b.name === selectedBucket);
 
   const renderFileIcon = (item: StorageItem) => {
     if (item.item_type === "folder") {
-      return <Folder className="w-5 h-5 text-amber-400 fill-amber-400/20" />;
+      return <Folder className="w-5 h-5 text-amber-400 fill-amber-400/20 shrink-0" />;
     }
     const ext = (item.file_ext || "").toUpperCase();
-    if (ext === "XLSX") return <FileSpreadsheet className="w-5 h-5 text-emerald-400" />;
-    if (ext === "JPG" || ext === "PNG") return <ImageIcon className="w-5 h-5 text-sky-400" />;
-    return <FileText className="w-5 h-5 text-rose-400" />;
+    if (ext === "XLSX") return <FileSpreadsheet className="w-5 h-5 text-emerald-400 shrink-0" />;
+    if (ext === "JPG" || ext === "PNG") return <ImageIcon className="w-5 h-5 text-sky-400 shrink-0" />;
+    return <FileText className="w-5 h-5 text-rose-400 shrink-0" />;
   };
 
   return (
     <div className="min-h-screen bg-[#0B1120] text-slate-100 flex flex-col md:flex-row font-sans">
-      {/* Toast Notification */}
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 bg-emerald-600 text-white px-4 py-3 rounded-xl shadow-2xl border border-emerald-400/30 text-sm font-medium">
           <CheckCircle2 className="w-4 h-4" />
@@ -323,20 +328,17 @@ export default function BucketStoragePage() {
       )}
 
       {/* SIDEBAR */}
-      <aside className="w-full md:w-72 bg-[#111827] border-b md:border-b-0 md:border-r border-slate-800 flex flex-col justify-between p-5">
+      <aside className="w-full md:w-80 bg-[#111827] border-b md:border-b-0 md:border-r border-slate-800 flex flex-col justify-between p-5">
         <div>
-          {/* Brand */}
-          <div className="flex items-center justify-between gap-2 mb-6">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
-                <Database className="w-5 h-5 text-white" />
-              </div>
-              <div>
-                <h1 className="font-bold text-base tracking-tight text-white leading-tight">
-                  Cloud Bucket
-                </h1>
-                <p className="text-xs text-slate-400">Sistem Penyimpanan Akademik</p>
-              </div>
+          <div className="flex items-center gap-3 mb-6">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+              <Database className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <h1 className="font-bold text-base tracking-tight text-white leading-tight">
+                Cloud Bucket
+              </h1>
+              <p className="text-xs text-slate-400">Sistem Penyimpanan Akademik</p>
             </div>
           </div>
 
@@ -347,18 +349,23 @@ export default function BucketStoragePage() {
             <Plus className="w-4 h-4" /> Buat Bucket Baru
           </button>
 
-          {/* Bucket List */}
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-3 px-2 flex justify-between">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-3 px-2 flex justify-between items-center">
             <span>Daftar Bucket ({buckets.length})</span>
-            <span className="text-emerald-400">Online</span>
+            <span className="text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full">
+              {totalFilesCount} File
+            </span>
           </div>
 
-          <nav className="space-y-1.5">
+          <nav className="space-y-2">
             {buckets.map((bucket) => {
               const active = bucket.name === selectedBucket && !searchQuery;
-              const fileCount = allItems.filter(
-                (i) => i.bucket_name === bucket.name && i.item_type === "file"
-              ).length;
+              const bucketFiles = allFilesOnly.filter(
+                (i) => i.bucket_name === bucket.name
+              );
+              const bucketBytes = bucketFiles.reduce(
+                (acc, f) => acc + getItemBytes(f),
+                0
+              );
               return (
                 <div
                   key={bucket.name}
@@ -369,7 +376,7 @@ export default function BucketStoragePage() {
                       : "hover:bg-slate-800/70 text-slate-300 border border-transparent"
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center gap-2.5 min-w-0 pr-2">
                     <HardDrive
                       className={`w-4 h-4 shrink-0 ${
                         active ? "text-emerald-400" : "text-slate-400"
@@ -382,9 +389,14 @@ export default function BucketStoragePage() {
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-medium">
-                    {fileCount}
-                  </span>
+                  <div className="text-right shrink-0">
+                    <span className="block text-xs px-2 py-0.5 rounded-md bg-slate-800 text-emerald-300 font-semibold">
+                      {bucketFiles.length} file
+                    </span>
+                    <span className="block text-[10px] text-slate-400 mt-0.5">
+                      {formatBytes(bucketBytes)}
+                    </span>
+                  </div>
                 </div>
               );
             })}
@@ -392,25 +404,39 @@ export default function BucketStoragePage() {
         </div>
 
         {/* Storage Summary */}
-        <div className="mt-8 p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
+        <div className="mt-8 p-4 rounded-xl bg-slate-900/95 border border-slate-800 space-y-2.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 pb-1 border-b border-slate-800">
+            Ringkasan Penyimpanan Cloud
+          </div>
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">Total Bucket Aktif</span>
-            <span className="font-semibold text-white">{buckets.length} bucket</span>
+            <span className="text-slate-400">Total Bucket</span>
+            <span className="font-semibold text-white">
+              {buckets.length} bucket aktif
+            </span>
+          </div>
+          <div className="flex justify-between text-xs">
+            <span className="text-slate-400">Total Folder</span>
+            <span className="font-semibold text-amber-400">
+              {totalFoldersCount} folder
+            </span>
           </div>
           <div className="flex justify-between text-xs">
             <span className="text-slate-400">Total File Tersimpan</span>
-            <span className="font-semibold text-emerald-400">{totalFilesCount} berkas</span>
+            <span className="font-semibold text-emerald-400">
+              {totalFilesCount} berkas
+            </span>
           </div>
-          <div className="flex justify-between text-xs">
-            <span className="text-slate-400">Kapasitas Terpakai</span>
-            <span className="font-semibold text-sky-400">{formatBytes(totalBytesUsed)}</span>
+          <div className="flex justify-between text-xs pt-1 border-t border-slate-800/80">
+            <span className="text-slate-400">Total Ukuran Terpakai</span>
+            <span className="font-bold text-sky-400">
+              {formatBytes(totalBytesUsed)}
+            </span>
           </div>
         </div>
       </aside>
 
       {/* MAIN WORKSPACE */}
       <main className="flex-1 p-6 md:p-8 overflow-y-auto">
-        {/* Top Header & Actions */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-slate-800">
           <div>
             <div className="flex items-center gap-2 text-sm text-slate-400 mb-1">
@@ -440,7 +466,6 @@ export default function BucketStoragePage() {
             </p>
           </div>
 
-          {/* Search & Action Buttons */}
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -487,7 +512,6 @@ export default function BucketStoragePage() {
           </div>
         </div>
 
-        {/* Back Button inside Folder */}
         {currentFolder && !searchQuery && (
           <button
             onClick={() => setCurrentFolder("")}
@@ -497,7 +521,6 @@ export default function BucketStoragePage() {
           </button>
         )}
 
-        {/* Drag & Drop Upload Zone */}
         <div
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
@@ -525,7 +548,7 @@ export default function BucketStoragePage() {
               <tr className="border-b border-slate-800 bg-slate-900/70 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 <th className="py-3.5 px-5">Nama Folder / Dokumen</th>
                 <th className="py-3.5 px-4">Tipe / Lokasi</th>
-                <th className="py-3.5 px-4">Ukuran</th>
+                <th className="py-3.5 px-4">Ukuran / Isi</th>
                 <th className="py-3.5 px-5 text-right">Aksi</th>
               </tr>
             </thead>
@@ -539,92 +562,115 @@ export default function BucketStoragePage() {
               ) : items.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-10 text-center text-slate-400">
-                    Folder ini masih kosong. Klik tombol <b>Unggah File</b> untuk menambahkan dokumen.
+                    Direktori ini kosong. Klik tombol <b>Unggah File</b> untuk menambahkan dokumen.
                   </td>
                 </tr>
               ) : (
-                items.map((item) => (
-                  <tr
-                    key={item.id}
-                    className="hover:bg-slate-800/40 transition group"
-                  >
-                    <td className="py-3.5 px-5">
-                      {item.item_type === "folder" ? (
-                        <button
-                          onClick={() => {
-                            setSelectedBucket(item.bucket_name);
-                            setCurrentFolder(item.name);
-                            setSearchQuery("");
-                          }}
-                          className="flex items-center gap-3 font-semibold text-amber-300 hover:text-amber-200 cursor-pointer"
-                        >
-                          {renderFileIcon(item)}
-                          <span>{item.name}</span>
-                        </button>
-                      ) : (
-                        <div className="flex items-center gap-3 font-medium text-slate-200">
-                          {renderFileIcon(item)}
-                          <span>{item.name}</span>
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      {item.item_type === "folder" ? (
-                        <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20">
-                          FOLDER
-                        </span>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-800 text-emerald-400 border border-slate-700">
-                            {item.file_ext || "FILE"}
-                          </span>
-                          <span className="text-xs text-slate-400">
-                            {item.bucket_name}/{item.parent_path}
-                          </span>
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-400 text-xs">
-                      {item.item_type === "folder" ? "—" : formatBytes(item.size_bytes)}
-                    </td>
-                    <td className="py-3.5 px-5 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        {item.item_type === "file" && (
-                          <>
-                            <button
-                              onClick={() => handlePreview(item)}
-                              title="Lihat Pratinjau File"
-                              className="p-2 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/20 transition cursor-pointer"
-                            >
-                              <Eye className="w-4 h-4" />
-                            </button>
-                            <button
-                              onClick={() => handleDownload(item)}
-                              title="Unduh File"
-                              className="p-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition cursor-pointer"
-                            >
-                              <Download className="w-4 h-4" />
-                            </button>
-                          </>
+                items.map((item) => {
+                  const filesInsideFolder =
+                    item.item_type === "folder"
+                      ? allFilesOnly.filter(
+                          (f) =>
+                            f.bucket_name === item.bucket_name &&
+                            f.parent_path === item.name
+                        )
+                      : [];
+                  const folderTotalBytes = filesInsideFolder.reduce(
+                    (acc, f) => acc + getItemBytes(f),
+                    0
+                  );
+
+                  return (
+                    <tr
+                      key={item.id}
+                      className="hover:bg-slate-800/40 transition group"
+                    >
+                      <td className="py-3.5 px-5">
+                        {item.item_type === "folder" ? (
+                          <button
+                            onClick={() => {
+                              setSelectedBucket(item.bucket_name);
+                              setCurrentFolder(item.name);
+                              setSearchQuery("");
+                            }}
+                            className="flex items-center gap-3 font-semibold text-amber-300 hover:text-amber-200 cursor-pointer text-left"
+                          >
+                            {renderFileIcon(item)}
+                            <span>{item.name}</span>
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-3 font-medium text-slate-200">
+                            {renderFileIcon(item)}
+                            <span>{item.name}</span>
+                          </div>
                         )}
-                        <button
-                          onClick={() => handleDeleteItem(item)}
-                          title="Hapus"
-                          className="p-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 transition cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td className="py-3.5 px-4">
+                        {item.item_type === "folder" ? (
+                          <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                            FOLDER
+                          </span>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-800 text-emerald-400 border border-slate-700">
+                              {item.file_ext || "FILE"}
+                            </span>
+                            <span className="text-xs text-slate-400">
+                              {item.bucket_name}/{item.parent_path}
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        {item.item_type === "folder" ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-800/90 text-slate-300 border border-slate-700">
+                            {filesInsideFolder.length} file • {formatBytes(folderTotalBytes)}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-500/10 text-sky-300 border border-sky-500/20">
+                            {formatBytes(getItemBytes(item))}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          {item.item_type === "file" && (
+                            <>
+                              <button
+                                onClick={() => handlePreview(item)}
+                                title="Lihat Pratinjau File"
+                                className="p-2 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/20 transition cursor-pointer"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => handleDownload(item)}
+                                title="Unduh File"
+                                className="p-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition cursor-pointer"
+                              >
+                                <Download className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
+                          <button
+                            onClick={() => handleDeleteItem(item)}
+                            title="Hapus"
+                            className="p-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 transition cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </main>
 
-      {/* MODAL: PREVIEW FILE (TOMBOL MATA) */}
+      {/* MODAL PREVIEW FILE */}
       {previewItem && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#111827] border border-slate-700 rounded-2xl max-w-3xl w-full overflow-hidden shadow-2xl">
@@ -634,8 +680,8 @@ export default function BucketStoragePage() {
                 <div>
                   <h3 className="font-bold text-white text-base">{previewItem.name}</h3>
                   <p className="text-xs text-slate-400">
-                    Lokasi: {previewItem.bucket_name}/{previewItem.parent_path || "/"} •{" "}
-                    {formatBytes(previewItem.size_bytes)}
+                    Lokasi: {previewItem.bucket_name}/{previewItem.parent_path || "/"} • Ukuran:{" "}
+                    {formatBytes(getItemBytes(previewItem))}
                   </p>
                 </div>
               </div>
@@ -671,18 +717,15 @@ export default function BucketStoragePage() {
               ) : (
                 <div className="w-full bg-slate-900 border border-slate-800 rounded-xl p-6 text-left space-y-3">
                   <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-500/15 text-emerald-400">
-                    PRATINJAU DOKUMEN {previewItem.file_ext}
+                    PRATINJAU DOKUMEN {previewItem.file_ext} ({formatBytes(getItemBytes(previewItem))})
                   </span>
                   <h4 className="text-lg font-bold text-white">{previewItem.name}</h4>
                   <p className="text-sm text-slate-300 leading-relaxed">
-                    Dokumen ini tersimpan secara aman pada cloud storage{" "}
+                    Dokumen ini tersimpan pada cloud storage{" "}
                     <b>{previewItem.bucket_name}</b> di dalam direktori{" "}
                     <b>/{previewItem.parent_path || "root"}</b> untuk kebutuhan pengelolaan data
                     akademik Universitas Pamulang (Tahun Akademik 2026/2027).
                   </p>
-                  <div className="pt-3 border-t border-slate-800 text-xs text-slate-400">
-                    Klik tombol <b>Unduh</b> di pojok kanan atas modal untuk menyimpan salinan berkas ke komputer Anda.
-                  </div>
                 </div>
               )}
             </div>
@@ -690,7 +733,7 @@ export default function BucketStoragePage() {
         </div>
       )}
 
-      {/* MODAL: BUAT BUCKET */}
+      {/* MODAL BUAT BUCKET */}
       {showNewBucketModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
           <form
@@ -738,7 +781,7 @@ export default function BucketStoragePage() {
         </div>
       )}
 
-      {/* MODAL: BUAT FOLDER */}
+      {/* MODAL BUAT FOLDER */}
       {showNewFolderModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
           <form
