@@ -152,18 +152,58 @@ export default function BucketStoragePage() {
     const { data: iData } = await supabase
       .from("storage_items")
       .select("*")
-      .order("item_type", { ascending: false })
       .order("name", { ascending: true });
 
-    if (bData) {
+    const itemsList: StorageItem[] = (iData || []).map((raw: Record<string, unknown>) => {
+      const rawType = String(raw.item_type || raw.type || raw.kind || "").toLowerCase();
+      const itemName = String(raw.name || "");
+      const hasExt = Boolean(raw.file_ext || (itemName && itemName.includes(".")));
+      const detectedType: "folder" | "file" =
+        rawType === "folder" || (!rawType && !hasExt) ? "folder" : "file";
+
+      return {
+        id: String(raw.id || ""),
+        bucket_name: String(raw.bucket_name || ""),
+        parent_path: String(raw.parent_path ?? raw.folder_path ?? raw.path ?? ""),
+        name: itemName,
+        item_type: detectedType,
+        file_ext:
+          (raw.file_ext as string | undefined) ||
+          (detectedType === "file" ? itemName.split(".").pop()?.toUpperCase() : undefined),
+        size_bytes: Number(raw.size_bytes || raw.size || raw.file_size || 0),
+        created_at: raw.created_at as string | undefined,
+      };
+    });
+
+    // Urutkan folder terlebih dahulu baru file
+    itemsList.sort((a, b) => {
+      if (a.item_type !== b.item_type) {
+        return a.item_type === "folder" ? -1 : 1;
+      }
+      return a.name.localeCompare(b.name);
+    });
+
+    setAllItems(itemsList);
+
+    if (bData && bData.length > 0) {
       setBuckets(bData);
-      if (bData.length > 0 && !bData.some((b) => b.name === selectedBucket)) {
+      if (!bData.some((b: Bucket) => b.name === selectedBucket)) {
         setSelectedBucket(bData[0].name);
       }
+    } else if (itemsList.length > 0) {
+      const uniqueNames = Array.from(
+        new Set(itemsList.map((i) => i.bucket_name).filter(Boolean))
+      );
+      const fallbackBuckets = uniqueNames.map((name) => ({
+        name,
+        description: "Penyimpanan cloud storage",
+      }));
+      setBuckets(fallbackBuckets);
+      if (fallbackBuckets.length > 0 && !uniqueNames.includes(selectedBucket)) {
+        setSelectedBucket(fallbackBuckets[0].name);
+      }
     }
-    if (iData) {
-      setAllItems(iData);
-    }
+
     setLoading(false);
   };
 
